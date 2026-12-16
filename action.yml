@@ -5,6 +5,17 @@ branding:
   icon: 'tag'
   color: 'orange'
 
+inputs:
+  token:
+    description: >-
+      Token used to convert the pull request to draft. The default
+      GITHUB_TOKEN cannot convert pull requests to draft (GitHub blocks
+      the mutation for the Actions bot identity), so pass a PAT or GitHub
+      App token here for the conversion to take effect. When conversion is
+      not permitted the step warns instead of failing the workflow.
+    required: false
+    default: ''
+
 runs:
   using: 'composite'
   steps:
@@ -26,16 +37,26 @@ runs:
       if: github.event.review.state == 'changes_requested' && github.event.pull_request.draft == false
       uses: actions/github-script@v7
       with:
+        github-token: ${{ inputs.token || github.token }}
         script: |
           const pullRequestId = context.payload.pull_request.node_id;
-          await github.graphql(`
-            mutation($pullRequestId: ID!) {
-              convertPullRequestToDraft(input: { pullRequestId: $pullRequestId }) {
-                pullRequest {
-                  isDraft
+          try {
+            await github.graphql(`
+              mutation($pullRequestId: ID!) {
+                convertPullRequestToDraft(input: { pullRequestId: $pullRequestId }) {
+                  pullRequest {
+                    isDraft
+                  }
                 }
               }
-            }
-          `, { pullRequestId });
+            `, { pullRequestId });
 
-          console.log(`PR #${context.payload.pull_request.number} converted to draft`);
+            console.log(`PR #${context.payload.pull_request.number} converted to draft`);
+          } catch (error) {
+            core.warning(
+              `Could not convert PR #${context.payload.pull_request.number} to draft: ${error.message}. ` +
+              'The default GITHUB_TOKEN is not permitted to convert pull requests to draft; ' +
+              'pass a PAT or GitHub App token through the action `token` input to enable conversion. ' +
+              'The changes-requested label was still applied.'
+            );
+          }
